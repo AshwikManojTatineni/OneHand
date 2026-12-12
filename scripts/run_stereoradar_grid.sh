@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Classical (S1) decision-tree grid with the single mono-camera + base-lidar sensing config (input=monolidar).
-# Same cells as scripts/run_classical_grid.sh, every one run with input=monolidar. Results: results/monolidar/.
+# Classical (S1) decision-tree grid with the single stereo-on-gripper + forearm-radar sensing config (input=stereoradar).
+# Same cells as scripts/run_classical_grid.sh, every one run with input=stereoradar. Results: results/stereoradar/.
 #
 #   N       episodes per cell (default 20; MPC / NMPC / LQG cells use NSLOW, default 10)
 #   PY      python to use (default python3; on Torch it is the one inside the container)
@@ -9,18 +9,19 @@
 #   LIST=1  print the cells and exit
 #
 # Left out, and why:
-#   input=known, input=camera  these ARE the input layer; this branch fixes it to monolidar
-#   world=tsdf                 fuses depth images; mono camera + lidar has none (pipeline reports not_applicable)
-#   tracking=ibvs/pbvs/vs25    the visual-servo laws read a rendered depth image at the cube; a monocular camera has none
+#   input=known, input=camera  these ARE the input layer; this branch fixes it to stereoradar
+#   tracking=ibvs/pbvs/vs25    the visual-servo laws read the old single wrist camera's rendered (exact) depth;
+#                              they are not wired to the stereo pair yet
+# world=tsdf is IN: it fuses the stereo depth map (the radar's detections are not a depth image).
 cd "$(dirname "$0")/.."
 N=${N:-20}; NSLOW=${NSLOW:-10}; PY=${PY:-python3}
 WORKERS=${WORKERS:-${SLURM_CPUS_PER_TASK:-4}}
 SHARD=${SHARD:-${SLURM_ARRAY_TASK_ID:-0}}; NSHARD=${NSHARD:-${SLURM_ARRAY_TASK_COUNT:-1}}
-export XBODY_RESULTS_DIR=${XBODY_RESULTS_DIR:-results/monolidar}
+export XBODY_RESULTS_DIR=${XBODY_RESULTS_DIR:-results/stereoradar}
 mkdir -p "$XBODY_RESULTS_DIR"
 
 cells=( ""
-  world=octomap world=voxel world=esdf world=mesh world=pose
+  world=octomap world=voxel world=tsdf world=esdf world=mesh world=pose
   endpoint=analytic endpoint=newton endpoint=lm endpoint=ccd endpoint=taught
   planner=prm planner=prmstar planner=lazyprm planner=rrt planner=rrtstar planner=informedrrtstar planner=est
   planner=kpiece planner=kinorrt planner=sst planner=astar planner=dijkstra planner=lattice planner=chomp
@@ -37,8 +38,8 @@ slow=( control=lqg control=mpc control=nmpc )
 
 jobs=()
 for b in franka so101; do
-  for c in "${cells[@]}"; do jobs+=("$b $N input=monolidar $c"); done
-  for c in "${slow[@]}"; do jobs+=("$b $NSLOW input=monolidar $c"); done
+  for c in "${cells[@]}"; do jobs+=("$b $N input=stereoradar $c"); done
+  for c in "${slow[@]}"; do jobs+=("$b $NSLOW input=stereoradar $c"); done
 done
 if [ -n "$LIST" ]; then printf '%s\n' "${jobs[@]}"; echo "${#jobs[@]} cells"; exit 0; fi
 
@@ -52,4 +53,4 @@ for j in "${jobs[@]}"; do
 done
 echo "shard $SHARD/$NSHARD: ${#todo[@]} cells to run of ${#jobs[@]} total, $WORKERS at a time"
 printf '%s\n' "${todo[@]}" | xargs -P "$WORKERS" -I{} sh -c "$PY scripts/eval_classical.py {} > /dev/null 2>&1; echo \"done: {}\""
-echo MONOLIDAR_GRID_SHARD_DONE
+echo STEREORADAR_GRID_SHARD_DONE

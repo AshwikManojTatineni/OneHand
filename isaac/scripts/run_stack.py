@@ -1,4 +1,4 @@
-"""One entry point for every stack that runs in Isaac Lab under the mono camera + base lidar config.
+"""One entry point for every stack that runs in Isaac Lab under the gripper stereo + forearm radar config.
 
   smoke  Build the task with the two sensors, step random actions, print what each sensor returns. First thing to run
          on the cluster: it is the test of isaac/onehand_isaac/sensors.py.      ./run.sh isaac smoke
@@ -63,10 +63,12 @@ def smoke():
     obs, _ = env.reset()
     for _ in range(known.steps):
         obs, *_ = env.step(torch.zeros(known.num_envs, 8, device=env.unwrapped.device))
-    rgb, hits = obs["wrist_rgb"], obs["lidar_hits_w"]
-    report = {"wrist_rgb": list(rgb.shape), "rgb_mean": float(rgb.float().mean()),
-              "lidar_hits": list(hits.shape), "lidar_finite_fraction": float(torch.isfinite(hits).all(-1).float().mean()),
-              "lidar_sees_arm": sensors.LIDAR_SEES_ARM}
+    rgb, depth, det = obs["stereo_rgb_l"], obs["stereo_depth"], obs["radar_valid"]
+    report = {"stereo_rgb_l": list(rgb.shape), "rgb_mean_l": float(rgb.float().mean()),
+              "rgb_mean_r": float(obs["stereo_rgb_r"].float().mean()),
+              "stereo_valid_fraction": float(torch.isfinite(depth).float().mean()),
+              "radar_cells": list(det.shape), "radar_detections_per_env": float(det.float().sum(-1).mean()),
+              "radar_sees_arm": sensors.RADAR_SEES_ARM}
     print("SMOKE", json.dumps(report))
     env.close()
     app.close()

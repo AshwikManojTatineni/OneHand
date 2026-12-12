@@ -1,0 +1,67 @@
+# The single sensing configuration of the hpc-stereo-adar branch.
+#
+#   - ONE stereo camera pair on top of the gripper ("stereo_l", "stereo_r"): RGB only, depth comes from disparity.
+#   - ONE mmWave radar (ADAR-class phased array) on the forearm. It maps what is in front of the forearm: the table,
+#     the post, the cube region and the arm's own wrist and gripper (self-scan).
+#
+# No monocular-only camera, no lidar, no scene camera. Other sensor combinations stay on other branches
+# (hpc-mono-lidar: mono wrist camera + base lidar) and in results/selfmodel_sensors*/.
+#
+# classical input name: input=stereoradar   (xbody/classical/sensing_stereoradar.py)
+
+name: stereo_adar
+
+stereo:                       # rectified pair: same orientation, baseline along the image x axis
+  width: 640
+  height: 480
+  fovy_deg: {franka: 75, so101: 61}
+  baseline_m: {franka: 0.05, so101: 0.03}
+  mount:                      # where the pair's midpoint sits (xbody/scene.py add_stereo_pair)
+    franka: {body: hand, pos: [0.065, 0.0, 0.0], look_at: [0.0, 0.0, 0.1034]}   # top of the hand housing
+    so101: {like_camera: wrist_cam}                                              # stock mount on top of the gripper
+  # Depth = f * baseline / disparity. Sub-pixel matching error on the disparity (std, pixels), and the smallest
+  # disparity a matcher still resolves; beyond max_depth_m the pixel is invalid. Depth noise therefore grows with
+  # the square of the distance, as on a real stereo camera.
+  disparity_noise_px: 0.25
+  min_disparity_px: 1.0
+  max_depth_m: 1.5
+  invalid_fraction: 0.02      # random holes (texture-less or mismatched pixels)
+  centroid_noise_px: 0.5      # on the red-blob centroid in each image
+  # Stereo pixels whose depth matches the belief arm (rendered from the same camera) within this distance are the
+  # arm itself and are removed from the obstacle map.
+  self_filter_tol_m: 0.02
+  # Arm pose for the look (camera sees the whole cube region): the hover poses found for the wrist camera.
+  look_q:
+    franka: [0.0, -0.126, 0.0, -2.027, 0.0, 1.901, 0.785]
+    so101: [-0.11, -1.392, 0.621, 1.638, 0.0]
+
+radar:                        # FMCW mmWave radar, ADAR-class phased array (TI AWR / ADI ADAR1000-type front end)
+  # Field of view about the boresight (azimuth in the radar's horizontal plane, elevation out of it).
+  fov_az_deg: [-60.0, 60.0]
+  fov_el_deg: [-30.0, 30.0]
+  # Resolution cells: two targets in the same (azimuth, elevation, range) cell merge into one detection.
+  az_res_deg: 5.0
+  el_res_deg: 10.0
+  range_res_m: 0.02
+  subray_step_deg: 1.0        # rays cast per cell (the simulated wavefront), not a sensor property
+  range_min_m: 0.05            # FMCW: limited by the 2 cm range cell and antenna coupling, not a dead zone
+  range_max_m: 3.0
+  range_noise_std_m: 0.01
+  angle_noise_std_deg: 1.0
+  detection_prob: 0.9         # a resolved cell is reported with this probability (low radar cross-section, CFAR)
+  frames: 4                   # chirp frames accumulated at the look pose (independent noise each)
+  # Mount on the forearm, in the forearm body frame: position, boresight (the direction the radar looks) and the
+  # radar's "up" (elevation axis). Franka: link4 carries the forearm (link5 spins about it with joint 5, link4 does
+  # not). SO-101: lower_arm. Placed 45% / 40% of the way from elbow to wrist, on the forearm surface (7 cm / 3.5 cm
+  # off its axis) on the side facing the workspace at the look pose. Boresight: between the gripper and the
+  # post/cube region, with the gripper and the post in the radar's azimuth plane (at the look pose: Franka post 15,
+  # cube region 14, gripper 20 degrees off boresight; SO-101 19, 18, 15). Computed by aiming at the look pose.
+  mount:
+    franka: {body: link4, pos: [0.031, 0.187, -0.008], boresight: [0.475, 0.878, -0.05], up: [-0.21, 0.058, -0.976]}
+    so101: {body: lower_arm, pos: [-0.055, -0.032, 0.008], boresight: [-0.327, -0.93, 0.168], up: [-0.314, 0.275, 0.909]}
+  obstacle_floor_z_m: 0.03
+  # A detection is the arm itself when the belief model, ray-cast along the detection's direction, hits a robot
+  # link within this distance of the measured range (looser than the lidar's: radar angles are coarse).
+  self_filter_tol_m: 0.05
+
+realism: R1                   # noise, dropouts, imperfect matching

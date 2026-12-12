@@ -40,7 +40,7 @@ class PickPlacePostEnvCfg(DirectRLEnvCfg):
     observation_space = 49            # same 49 numbers, same order, as the MJX env
     state_space = 0
     action_scale = 0.05
-    cameras = False                    # True adds the hpc-mono-lidar sensors: wrist RGB camera + base lidar (sensors.py)
+    cameras = False                    # True adds the hpc-stereo-adar sensors: gripper stereo pair + forearm radar (sensors.py)
     rew = dict(reach=1.0, hold=2.0, lift=4.0, transport=6.0, place=10.0, post=2.0, action_rate=0.01)
 
     sim: SimulationCfg = SimulationCfg(dt=0.002, render_interval=10)
@@ -69,9 +69,8 @@ class PickPlacePostEnvCfg(DirectRLEnvCfg):
         ),
         init_state=RigidObjectCfg.InitialStateCfg(pos=(*LAYOUT["post_xy"], LAYOUT["post_h"] / 2)),
     )
-    wrist_cam: TiledCameraCfg = sensors.build_wrist_camera(
-        "/World/envs/env_.*/Robot/panda_hand/wrist_cam",
-        TiledCameraCfg.OffsetCfg(pos=(0.065, 0.0, 0.03), rot=(0.0, 0.7071, 0.7071, 0.0), convention="ros"))
+    stereo_l: TiledCameraCfg = sensors.build_stereo_cameras("/World/envs/env_.*/Robot/panda_hand")[0]
+    stereo_r: TiledCameraCfg = sensors.build_stereo_cameras("/World/envs/env_.*/Robot/panda_hand")[1]
 
 
 class PickPlacePostEnv(DirectRLEnv):
@@ -105,15 +104,15 @@ class PickPlacePostEnv(DirectRLEnv):
         self.scene.rigid_objects["cube"] = self.cube
         self.scene.rigid_objects["post"] = self.post
         if self.cfg.cameras:
-            self.wrist_cam = TiledCamera(self.cfg.wrist_cam)
-            self.scene.sensors["wrist_cam"] = self.wrist_cam
+            self.stereo_l, self.stereo_r = TiledCamera(self.cfg.stereo_l), TiledCamera(self.cfg.stereo_r)
+            self.scene.sensors["stereo_l"], self.scene.sensors["stereo_r"] = self.stereo_l, self.stereo_r
             from isaaclab.sensors.ray_caster import RayCaster
-            lidar_cfg = sensors.build_lidar("franka", "/World/envs/env_.*/Robot/panda_link0",
+            radar_cfg = sensors.build_radar("franka", "/World/envs/env_.*/Robot/panda_link4",
                                             targets=("/World/ground", "/World/envs/env_.*/Post"))
-            if sensors.LIDAR_SEES_ARM:     # set by build_lidar: the multi-mesh caster exists and tracks the arm
+            if sensors.RADAR_SEES_ARM:     # set by build_radar: the multi-mesh caster exists and tracks the arm
                 from isaaclab.sensors.ray_caster import MultiMeshRayCaster as RayCaster  # noqa: F811
-            self.lidar = RayCaster(lidar_cfg)
-            self.scene.sensors["lidar"] = self.lidar
+            self.radar = RayCaster(radar_cfg)
+            self.scene.sensors["radar"] = self.radar
         sim_utils.DomeLightCfg(intensity=2000.0).func("/World/Light", sim_utils.DomeLightCfg(intensity=2000.0))
 
     # ------------------------------------------------------------------ helpers
@@ -151,8 +150,11 @@ class PickPlacePostEnv(DirectRLEnv):
         ], dim=-1)
         out = {"policy": obs}
         if self.cfg.cameras:
-            out["wrist_rgb"] = self.wrist_cam.data.output["rgb"]
-            out["lidar_hits_w"] = self.lidar.data.ray_hits_w            # (envs, rays, 3) world-frame returns
+            out["stereo_rgb_l"] = self.stereo_l.data.output["rgb"]
+            out["stereo_rgb_r"] = self.stereo_r.data.output["rgb"]
+            out["stereo_depth"] = sensors.stereo_depth(self.stereo_l.data.output["distance_to_image_plane"])
+            pts, det = sensors.radar_detections(self.radar.data.ray_hits_w, self.radar.data.pos_w)
+            out["radar_points_w"], out["radar_valid"] = pts, det       # (envs, cells, 3) detections, NaN = none
         return out
 
     def _get_rewards(self) -> torch.Tensor:

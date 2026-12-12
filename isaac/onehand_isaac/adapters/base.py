@@ -1,8 +1,10 @@
 """What a stack must provide to be scored by `isaac/scripts/run_stack.py eval --stack route_a:<checkpoint id>`.
 
-The environment hands every stack the same two sensors (config/sensing_monolidar.yaml) and nothing else:
-  obs["wrist_rgb"]       (envs, H, W, 3) uint8, the gripper camera
-  obs["lidar_hits_w"]    (envs, rays, 3) world-frame lidar returns (arm included when the multi-mesh caster is available)
+The environment hands every stack the same two sensors (config/sensing_stereoradar.yaml) and nothing else:
+  obs["stereo_rgb_l"], obs["stereo_rgb_r"]  (envs, H, W, 3) uint8, the stereo pair on top of the gripper
+  obs["stereo_depth"]    (envs, H, W) metres from the stereo error model, inf where invalid
+  obs["radar_points_w"]  (envs, cells, 3) forearm radar detections, world frame, NaN where none (obs["radar_valid"])
+A VLA trained on one wrist image gets stereo_rgb_l.
   obs["proprio"]         (envs, 9) arm and finger joint positions (what the encoders read)
   obs["instruction"]     the task sentence from protocol.yaml
 It returns the environment's own action: (envs, 8) in [-1, 1], seven joint-position deltas and the gripper command

@@ -124,23 +124,20 @@ class Episode:
             obs = np.array([[ox + off[0] + CLASSICAL["post_r"] * np.cos(a), oy + CLASSICAL["post_r"] * np.sin(a), z]
                             for a in th for z in zz])
             frames = None
-        elif c["input"] == "monolidar":
-            # hpc-mono-lidar branch: one wrist camera (bearing only) + one lidar on a mast at the base.
-            if c["world"] == "tsdf":
-                self.metrics["not_applicable"] = "tsdf fuses depth images; the mono camera + lidar setup has none"
-                return False
-            from xbody.classical.sensing_monolidar import MonoLidar, load_config
+        elif c["input"] == "stereoradar":
+            # hpc-stereo-adar branch: one stereo pair on top of the gripper + one mmWave radar on the forearm.
+            from xbody.classical.sensing_stereoradar import StereoRadar, load_config
             scfg = load_config()
-            ml = MonoLidar(m, d, self.m_belief, self.rb, self.body, self.kin.qadr, scfg, seed=self.seed)
-            rend = mujoco.Renderer(m, ml.H, ml.W)
-            look = scfg["camera"]["look_q"].get(self.body)
-            cube, obs, (lidar_origin, lidar_pts), info = ml.perceive(rend, None if look is None else np.array(look))
-            rend.close()
-            self.metrics.update(lidar_arm_returns=info["n_arm"], lidar_self_rms_mm=info["self_rms_mm"],
-                                lidar_obstacle_pts=int(len(obs)))
+            sr = StereoRadar(m, d, self.m_belief, self.rb, self.body, self.kin.qadr, scfg, seed=self.seed)
+            look = scfg["stereo"]["look_q"].get(self.body)
+            cube, obs, oct_frames, tsdf_frames, info = sr.perceive(None if look is None else np.array(look))
+            self.metrics.update(radar_detections=info["n_det"], radar_arm_detections=info["n_arm"],
+                                radar_self_rms_mm=info["self_rms_mm"], radar_obstacle_pts=info["radar_obstacle_pts"],
+                                stereo_obstacle_pts=info["stereo_obstacle_pts"])
             if cube is not None:
-                self.metrics["mono_cube_err_mm"] = 1000 * float(np.linalg.norm(cube[:2] - d.xpos[self.cube][:2]))
-            frames = [("lidar", None, None, None, lidar_pts, lidar_origin)]   # rays from the mast to each return
+                self.metrics["stereo_cube_err_mm"] = 1000 * float(np.linalg.norm(cube[:2] - d.xpos[self.cube][:2]))
+            # octomap: rays from the radar and from the left camera to each point; tsdf: the stereo depth map
+            frames = tsdf_frames if c["world"] == "tsdf" else oct_frames
             if cube is None:
                 return False
         else:

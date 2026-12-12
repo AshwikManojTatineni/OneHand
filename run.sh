@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Submit OneHand jobs on Torch (mono camera + base lidar branch). Usage:
-#   ./run.sh probe                  CPU, 10 min: sensing probe on both bodies (cube error, lidar self-scan, post points)
-#   ./run.sh classical [N]          CPU array, 6 shards x 16 cores: the S1 decision-tree grid, input=monolidar, N episodes/cell
-#   ./run.sh summary                CPU, 5 min: results/monolidar/SUMMARY.md from the grid output
-#   ./run.sh mjx                    ONE L40S/H200: 3 MJX PPO seeds side by side, then 3 CPU evals (mono+lidar cube estimate)
+# Submit OneHand jobs on Torch (gripper stereo + forearm radar branch). Usage:
+#   ./run.sh probe                  CPU, 10 min: sensing probe on both bodies (stereo cube error, radar self-scan, post points)
+#   ./run.sh classical [N]          CPU array, 6 shards x 16 cores: the S1 decision-tree grid, input=stereoradar, N episodes/cell
+#   ./run.sh summary                CPU, 5 min: results/stereoradar/SUMMARY.md from the grid output
+#   ./run.sh mjx                    ONE L40S/H200: 3 MJX PPO seeds side by side, then 3 CPU evals (stereo cube estimate)
 #   ./run.sh isaac smoke|train|eval Isaac Lab, ONE L40S (needs ./install.sh isaac)
 # Everything CPU-bound runs in CPU jobs: Torch cancels GPU jobs whose utilisation stays low.
 source "$(dirname "$0")/hpc/env.sh"

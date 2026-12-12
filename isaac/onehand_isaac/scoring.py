@@ -12,7 +12,7 @@ def score_policy(env_cfg, base, wrapped, policy, sensors, n, proto):
     """Run one episode per environment under `policy(obs) -> action` and return (stages, post_contact_rate).
 
     `obs` is whatever `wrapped.reset()` / `wrapped.step()` return (the RSL-RL wrapper's policy observation); a
-    stack that needs other inputs (wrist RGB, lidar, language) reads them from `base` inside its own callable.
+    stack that needs other inputs (stereo RGB and depth, radar, language) reads them from `base` inside its own callable.
     """
     obs, _ = wrapped.reset()
     dev, dt = base.device, base.step_dt

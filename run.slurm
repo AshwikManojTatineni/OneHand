@@ -6,7 +6,7 @@
 #SBATCH --output=logs/%x_%j.out
 #SBATCH --error=logs/%x_%j.err
 # One script for every mode; resources and the account come from run.sh. Source is bind-mounted read-write at
-# /workspace/run, so results land in the repo (results/monolidar/, checkpoints/learned/, logs/).
+# /workspace/run, so results land in the repo (results/stereoradar/, checkpoints/learned/, logs/).
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR}"
 source hpc/env.sh
@@ -34,18 +34,18 @@ gpu_summary() {
 case "$MODE" in
   probe)
     need "$SIF_CPU" ""
-    "${BASE[@]}" "$SIF_CPU" python scripts/probe_monolidar.py --n "${1:-10}" ;;
+    "${BASE[@]}" "$SIF_CPU" python scripts/probe_stereoradar.py --n "${1:-10}" ;;
 
   classical)
     need "$SIF_CPU" ""
-    # one array task = one shard of the 134 cells, WORKERS cells at a time on this task's cores
+    # one array task = one shard of the 136 cells, WORKERS cells at a time on this task's cores
     "${BASE[@]}" --env N="${N:-20}" --env PY=python --env WORKERS="${SLURM_CPUS_PER_TASK:-4}" \
       --env SHARD="${SLURM_ARRAY_TASK_ID:-0}" --env NSHARD="${SLURM_ARRAY_TASK_COUNT:-1}" \
-      "$SIF_CPU" bash scripts/run_monolidar_grid.sh ;;
+      "$SIF_CPU" bash scripts/run_stereoradar_grid.sh ;;
 
   summary)
     need "$SIF_CPU" ""
-    "${BASE[@]}" "$SIF_CPU" python scripts/summarize_monolidar.py ;;
+    "${BASE[@]}" "$SIF_CPU" python scripts/summarize_stereoradar.py ;;
 
   mjx)
     need "$SIF_MJX" "mjx"
@@ -64,9 +64,9 @@ case "$MODE" in
   mjx-eval)
     need "$SIF_MJX" "mjx"
     S="${SLURM_ARRAY_TASK_ID:-0}"
-    # CPU job: the policy is scored in the CPU MuJoCo scene; the cube it sees is the mono+lidar estimate
+    # CPU job: the policy is scored in the CPU MuJoCo scene; the cube it sees is the stereo estimate
     "${BASE[@]}" --env JAX_PLATFORMS=cpu "$SIF_MJX" \
-      python scripts/eval_learned_mjx.py "checkpoints/learned/mjx_ppo_gpu_s$S" --episodes 200 --sensing monolidar ;;
+      python scripts/eval_learned_mjx.py "checkpoints/learned/mjx_ppo_gpu_s$S" --episodes 200 --sensing stereoradar ;;
 
   isaac-smoke|isaac-train|isaac-eval)
     need "$SIF_ISAAC" "isaac"
