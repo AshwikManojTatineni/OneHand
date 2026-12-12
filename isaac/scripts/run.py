@@ -36,7 +36,8 @@ from rsl_rl.runners import OnPolicyRunner  # noqa: E402
 sys.path.insert(0, str(ROOT / "isaac"))
 import onehand_isaac  # noqa: E402,F401
 from onehand_isaac.agents.rsl_rl_ppo_cfg import PPORunnerCfg  # noqa: E402
-from onehand_isaac.pick_place_post_env import LAYOUT, TABLE_Z, PickPlacePostEnvCfg  # noqa: E402
+from onehand_isaac.pick_place_post_env import LAYOUT, PickPlacePostEnvCfg  # noqa: E402
+from onehand_isaac.scoring import score_policy  # noqa: E402
 
 
 def make_env(num_envs, contacts=False):
@@ -76,39 +77,11 @@ def evaluate():
     runner = OnPolicyRunner(wrapped, agent.to_dict(), log_dir=None, device="cuda:0")
     runner.load(args.checkpoint)
     policy = runner.get_inference_policy(device=base.device)
-    obs, _ = wrapped.reset()
-    dev, dt = base.device, base.step_dt
-    stage = torch.zeros(n, dtype=torch.long, device=dev)
-    held_t, lift_t, rest_t = (torch.zeros(n, device=dev) for _ in range(3))
-    post_hit = torch.zeros(n, dtype=torch.bool, device=dev)
-    plate = torch.tensor(LAYOUT["plate_xy"], device=dev)
-    for _ in range(int(cfg.episode_length_s / dt) - 1):
-        with torch.inference_mode():
-            obs, _, _, _ = wrapped.step(policy(obs))
-        tcp, _ = base._tcp()
-        cube, _ = base._cube()
-        touch = torch.stack([(s.data.force_matrix_w.norm(dim=-1).sum(dim=(1, 2)) > 0.05) for s in sensors], -1).all(-1)
-        jaws_open = base.targets[:, base.finger_ids].mean(-1) >= 0.9 * 0.04
-        lifted = cube[:, 2] - TABLE_Z >= proto["3_lift"]["height_m"]
-        over = torch.linalg.norm(cube[:, :2] - plate, dim=-1) <= LAYOUT["plate_r"]
-        speed = torch.linalg.norm(base.cube.data.root_lin_vel_w, dim=-1)
-        stage = torch.where((stage == 0) & (torch.linalg.norm(tcp - cube, dim=-1) <= proto["1_reach"]["gripper_to_object_m"]), 1, stage)
-        held_t = torch.where(touch & (stage >= 1), held_t + dt, 0)
-        stage = torch.where((stage == 1) & (held_t >= proto["2_grasp"]["held_s"]), 2, stage)
-        lift_t = torch.where(lifted & touch & (stage >= 2), lift_t + dt, 0)
-        stage = torch.where((stage == 2) & (lift_t >= proto["3_lift"]["hold_s"]), 3, stage)
-        stage = torch.where((stage == 3) & over & lifted, 4, stage)
-        rest_t = torch.where((stage == 4) & over & (speed < 0.01) & jaws_open & ~touch, rest_t + dt, 0)
-        stage = torch.where((stage == 4) & (rest_t >= proto["5_place"]["at_rest_s"]), 5, stage)
-        hand = base.robot.data.body_pos_w[:, base.hand_idx] - base.scene.env_origins
-        near = torch.stack([tcp, hand, cube], 1)
-        post_hit |= ((torch.linalg.norm(near[..., :2] - base.post_xy, dim=-1) < LAYOUT["post_r"] + 0.005)
-                     & (near[..., 2] < LAYOUT["post_h"])).any(-1)
-    st = stage.cpu().tolist()
+    st, post_rate = score_policy(cfg, base, wrapped, policy, sensors, n, proto)
     succ = sum(s == 5 for s in st)
     out = {"body": "franka", "method": f"isaac_ppo:{pathlib.Path(args.checkpoint).parent.name}", "episodes": n,
            "success": succ, "rate": succ / n, "stages": st, "mean_stage": sum(st) / n,
-           "post_contact_rate": float(post_hit.float().mean()), "not_applicable": "",
+           "post_contact_rate": post_rate, "not_applicable": "",
            "note": "post contact is geometric (within 5 mm of the post) in Isaac; MuJoCo uses contacts"}
     res = ROOT / "results/learned"
     res.mkdir(parents=True, exist_ok=True)

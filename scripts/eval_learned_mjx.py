@@ -5,8 +5,14 @@ mj_step. Layouts: the classical seeds (20261028 + episode, same region as script
 xbody.stages.StageScorer with protocol.yaml thresholds, and the same post-contact metric. Observations are
 computed by the training environment's own _obs on the live MuJoCo state, so they cannot drift from training.
 
-Usage: python scripts/eval_learned_mjx.py checkpoints/learned/mjx_ppo_gpu_s0 [--episodes 20]
+Usage: python scripts/eval_learned_mjx.py checkpoints/learned/mjx_ppo_gpu_s0 [--episodes 20] [--sensing monolidar]
 Writes results/learned/franka__mjx_ppo_<run>.json in the classical result format.
+
+--sensing monolidar (hpc-mono-lidar branch): the policy is trained on the true cube pose, so it is not retrained. Instead
+the cube position in its observation comes from the mono camera + base lidar estimate (xbody/classical/sensing_monolidar.py)
+until the cube has moved 1 cm from where it started; from then on the true value is used (the cube is in the gripper and
+follows the hand, which proprioception tracks). An episode where the camera never sees the cube scores stage 0.
+Results go to results/monolidar/ instead of results/learned/.
 """
 import argparse
 import json
@@ -44,6 +50,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run")
     ap.add_argument("--episodes", type=int, default=20)
+    ap.add_argument("--sensing", choices=["state", "monolidar"], default="state")
     a = ap.parse_args()
     run = pathlib.Path(a.run)
     from mujoco import mjx
@@ -63,7 +70,15 @@ def main():
     rb = {b for b in range(m.nbody) if b not in (0, env._cube)}
     robot_geoms = set(np.where(np.isin(m.geom_bodyid, list(rb)))[0]) - {post}
     jaws = [set(np.where(m.geom_bodyid == mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, b))[0]) for b in spec["jaw_bodies"]]
-    stages, post_hits = [], []
+    stages, post_hits, est_err = [], [], []
+    ml = rend = None
+    if a.sensing == "monolidar":
+        from xbody.bodies import robot_body_ids
+        from xbody.classical.sensing_monolidar import MonoLidar, load_config
+        scfg = load_config()
+        look = scfg["camera"]["look_q"]["franka"]
+        qadr = np.array([m.jnt_qposadr[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, j)] for j in spec["arm"]])
+        rend = mujoco.Renderer(m, scfg["camera"]["height"], scfg["camera"]["width"])
     for ep in range(a.episodes):
         seed = 20261028 + ep
         cube_xy = sample_layout(np.random.default_rng(seed), "franka", region_y=(-0.08, 0.06))
@@ -74,11 +89,27 @@ def main():
         d.ctrl[:] = np.asarray(env._ctrl0)
         mujoco.mj_forward(m, d)
         scorer = StageScorer(proto["stages"])
+        sensed = None
+        if a.sensing == "monolidar":
+            ml = MonoLidar(m, d, m, robot_body_ids(m, spec), "franka", qadr, scfg, seed=seed)
+            sensed, _, _, _ = ml.perceive(rend, np.array(look))
+            if sensed is None:                       # the camera never saw the cube: nothing for the policy to go on
+                stages.append(0); post_hits.append(False); est_err.append(float("nan"))
+                print(f"episode {ep:2d}: cube not seen, stage 0", flush=True)
+                continue
+            est_err.append(1000 * float(np.linalg.norm(sensed[:2] - cube_xy)))
+        start_xy = cube_xy.copy()
         info = {"reached": jp.zeros(()), "lifted": jp.zeros(()), "placed": jp.zeros(()), "last_act": jp.zeros(8)}
         hit, t = False, 0.0
         rng = jax.random.PRNGKey(ep)
         for k in range(env._config.episode_length):
-            mx = mjx.put_data(env.mj_model, d)
+            d_obs = d
+            if sensed is not None and np.linalg.norm(d.qpos[env._cube_q:env._cube_q + 2] - start_xy) < 0.01:
+                d_obs = mujoco.MjData(m)             # observation data with the cube where the sensors put it
+                d_obs.qpos[:], d_obs.qvel[:], d_obs.ctrl[:] = d.qpos, d.qvel, d.ctrl
+                d_obs.qpos[env._cube_q:env._cube_q + 2] = sensed[:2]
+                mujoco.mj_forward(m, d_obs)
+            mx = mjx.put_data(env.mj_model, d_obs)
             obs = obs_fn(mx, info)
             act, _ = policy(obs, rng)
             act = np.clip(np.asarray(act), -1, 1)
@@ -113,9 +144,14 @@ def main():
     out = {"body": "franka", "method": f"mjx_ppo:{run.name}", "episodes": len(stages), "success": succ,
            "rate": succ / len(stages), "ci": [lo, hi], "stages": stages, "mean_stage": float(np.mean(stages)),
            "post_contact_rate": float(np.mean(post_hits)), "not_applicable": ""}
-    res = ROOT / "results/learned"
+    if a.sensing == "monolidar":
+        out["sensing"] = "monolidar"
+        out["mono_cube_err_mm"] = float(np.nanmean(est_err)) if est_err else None
+        out["method"] += ":monolidar"
+    res = ROOT / ("results/monolidar" if a.sensing == "monolidar" else "results/learned")
     res.mkdir(parents=True, exist_ok=True)
-    (res / f"franka__mjx_ppo_{run.name}.json").write_text(json.dumps(out, indent=2))
+    suffix = "_monolidar" if a.sensing == "monolidar" else ""
+    (res / f"franka__mjx_ppo_{run.name}{suffix}.json").write_text(json.dumps(out, indent=2))
     print(json.dumps({k: v for k, v in out.items() if k != "stages"}))
 
 

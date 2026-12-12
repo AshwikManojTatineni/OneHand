@@ -12,3 +12,8 @@ results/classical_grid.log
 results/selfmodel_sensors/cells_quick.json
 .venv-mjx/
 .venv-ip/
+
+# hpc-mono-lidar
+logs/
+MUJOCO_LOG.TXT
+results/monolidar_local_test/

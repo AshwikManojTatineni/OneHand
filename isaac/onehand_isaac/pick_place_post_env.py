@@ -23,6 +23,8 @@ from isaaclab.sim import SimulationCfg
 from isaaclab.utils import configclass
 from isaaclab_assets.robots.franka import FRANKA_PANDA_CFG
 
+from onehand_isaac import sensors
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LAYOUT = json.loads((ROOT / "results/learned/layouts_franka.json").read_text())
 TABLE_Z = LAYOUT["cube_edge"] / 2
@@ -38,7 +40,7 @@ class PickPlacePostEnvCfg(DirectRLEnvCfg):
     observation_space = 49            # same 49 numbers, same order, as the MJX env
     state_space = 0
     action_scale = 0.05
-    cameras = False                    # True adds a wrist and a scene RGB camera (for VLA / world-model data)
+    cameras = False                    # True adds the hpc-mono-lidar sensors: wrist RGB camera + base lidar (sensors.py)
     rew = dict(reach=1.0, hold=2.0, lift=4.0, transport=6.0, place=10.0, post=2.0, action_rate=0.01)
 
     sim: SimulationCfg = SimulationCfg(dt=0.002, render_interval=10)
@@ -67,12 +69,9 @@ class PickPlacePostEnvCfg(DirectRLEnvCfg):
         ),
         init_state=RigidObjectCfg.InitialStateCfg(pos=(*LAYOUT["post_xy"], LAYOUT["post_h"] / 2)),
     )
-    wrist_cam: TiledCameraCfg = TiledCameraCfg(
-        prim_path="/World/envs/env_.*/Robot/panda_hand/wrist_cam",
-        offset=TiledCameraCfg.OffsetCfg(pos=(0.065, 0.0, 0.03), rot=(0.0, 0.7071, 0.7071, 0.0), convention="ros"),
-        data_types=["rgb"], width=128, height=128,
-        spawn=sim_utils.PinholeCameraCfg(focal_length=12.0, horizontal_aperture=20.955),
-    )
+    wrist_cam: TiledCameraCfg = sensors.build_wrist_camera(
+        "/World/envs/env_.*/Robot/panda_hand/wrist_cam",
+        TiledCameraCfg.OffsetCfg(pos=(0.065, 0.0, 0.03), rot=(0.0, 0.7071, 0.7071, 0.0), convention="ros"))
 
 
 class PickPlacePostEnv(DirectRLEnv):
@@ -108,6 +107,13 @@ class PickPlacePostEnv(DirectRLEnv):
         if self.cfg.cameras:
             self.wrist_cam = TiledCamera(self.cfg.wrist_cam)
             self.scene.sensors["wrist_cam"] = self.wrist_cam
+            from isaaclab.sensors.ray_caster import RayCaster
+            lidar_cfg = sensors.build_lidar("franka", "/World/envs/env_.*/Robot/panda_link0",
+                                            targets=("/World/ground", "/World/envs/env_.*/Post"))
+            if sensors.LIDAR_SEES_ARM:     # set by build_lidar: the multi-mesh caster exists and tracks the arm
+                from isaaclab.sensors.ray_caster import MultiMeshRayCaster as RayCaster  # noqa: F811
+            self.lidar = RayCaster(lidar_cfg)
+            self.scene.sensors["lidar"] = self.lidar
         sim_utils.DomeLightCfg(intensity=2000.0).func("/World/Light", sim_utils.DomeLightCfg(intensity=2000.0))
 
     # ------------------------------------------------------------------ helpers
@@ -146,6 +152,7 @@ class PickPlacePostEnv(DirectRLEnv):
         out = {"policy": obs}
         if self.cfg.cameras:
             out["wrist_rgb"] = self.wrist_cam.data.output["rgb"]
+            out["lidar_hits_w"] = self.lidar.data.ray_hits_w            # (envs, rays, 3) world-frame returns
         return out
 
     def _get_rewards(self) -> torch.Tensor:

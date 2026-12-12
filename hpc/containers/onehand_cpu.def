@@ -1,0 +1,14 @@
+Bootstrap: docker
+From: python:3.11-slim
+
+# CPU image: MuJoCo classical stack (S1), probes, summaries, unit tests. osmesa renders the wrist camera without a GPU.
+%post
+    apt-get update
+    apt-get install -y --no-install-recommends libosmesa6 libgl1 libglu1-mesa libglib2.0-0 git ca-certificates
+    rm -rf /var/lib/apt/lists/*
+    pip install --no-cache-dir numpy scipy pyyaml opencv-python-headless mujoco osqp ruckig toppra ompl pytest
+
+%environment
+    export MUJOCO_GL=osmesa
+    export PYOPENGL_PLATFORM=osmesa
+    export PYTHONUNBUFFERED=1

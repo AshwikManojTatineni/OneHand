@@ -1,0 +1,50 @@
+# Every stack of the benchmark, where it runs under the mono camera + base lidar config, and what is left to write.
+# Sensing for all of them: config/sensing_monolidar.yaml (wrist RGB camera, bearing only; one lidar on a mast at the base).
+# Checkpoint ids refer to registry/checkpoints.yaml.
+#
+# status: done          run with real numbers on this branch (MuJoCo)
+#         written       code exists, never run (needs the cluster)
+#         adapter-todo  needs an adapter in isaac/onehand_isaac/adapters/ (see base.py), then runs through run_stack.py eval
+
+mujoco:
+  s1_classical:
+    simulator: MuJoCo (CPU)
+    runner: ./run.sh classical
+    status: written          # sensing and grid tested locally; the full 134-cell grid has not been run
+    covers: the 83-method decision tree on franka and so101, input=monolidar
+  mjx_ppo:
+    simulator: MuJoCo MJX / Warp (GPU)
+    runner: ./run.sh mjx
+    status: written          # trains on state; evaluated with the cube position taken from the mono+lidar estimate
+    covers: franka, 3 seeds
+  route_b_newt:
+    simulator: ManiSkill (CPU)
+    status: not-in-this-branch   # state-based TD-MPC2 policies read no camera or lidar; left alone
+
+isaac:
+  ppo:
+    simulator: Isaac Lab
+    runner: ./run.sh isaac train | eval
+    status: written
+    adapter: ppo                # rsl_rl actor, no adapter needed
+  route_a:                      # LIBERO-X checkpoints, re-hosted in the Isaac Lab Franka task
+    adapter_base: franka
+    checkpoints:
+      - {id: vla_jepa_libero,     kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo}
+      - {id: abot_m0_libero,      kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo}
+      - {id: molmoact2_libero,    kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo}
+      - {id: groot_n17_libero,    kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo, needs: gated Cosmos-Reason2-2B backbone}
+      - {id: pi05_libero,         kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo, needs: openpi, gs:// weights}
+      - {id: openvla_oft_rl,      kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo}
+      - {id: fastwam_libero,      kind: wam, inputs: [wrist_rgb, language, proprio], status: adapter-todo}
+      - {id: cosmos_policy_libero, kind: wam, inputs: [wrist_rgb, language, proprio], status: adapter-todo}
+      - {id: jepa_wm_droid,       kind: world-model, inputs: [wrist_rgb, proprio], status: adapter-todo, needs: planner (CEM) around the latent model}
+  route_c:                      # Isaac / DROID checkpoints
+    checkpoints:
+      - {id: vjepa2_ac,           kind: world-model, inputs: [wrist_rgb, proprio], status: adapter-todo, needs: planner (CEM) around the action-conditioned model}
+      - {id: pi05_droid,          kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo, needs: openpi}
+      - {id: molmoact2_so101,     kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo, body: so101, needs: SO-101 asset in the Isaac task; license unclear}
+      - {id: groot_pickorange_so101, kind: vla, inputs: [wrist_rgb, language, proprio], status: adapter-todo, body: so101, needs: SO-101 asset in the Isaac task}
+
+# Left unchanged and not part of this branch: stereo and every other sensor combination (results/selfmodel_sensors*/),
+# Instant Policy (closed binary, needs approval).

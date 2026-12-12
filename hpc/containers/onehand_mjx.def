@@ -1,0 +1,16 @@
+Bootstrap: docker
+From: python:3.13-slim
+
+# GPU image for the MJX PPO route (scripts/train_mjx_ppo.py, scripts/eval_learned_mjx.py), as in isaac/README.md:
+# playground + jax[cuda12] + mujoco-warp. The CUDA libraries come with the jax wheels; the host driver comes with --nv.
+%post
+    apt-get update
+    apt-get install -y --no-install-recommends libosmesa6 libgl1 libglu1-mesa libglib2.0-0 git ca-certificates
+    rm -rf /var/lib/apt/lists/*
+    pip install --no-cache-dir playground "jax[cuda12]" mujoco-warp
+    pip install --no-cache-dir numpy scipy pyyaml opencv-python-headless osqp ruckig toppra
+
+%environment
+    export MUJOCO_GL=osmesa
+    export PYOPENGL_PLATFORM=osmesa
+    export PYTHONUNBUFFERED=1

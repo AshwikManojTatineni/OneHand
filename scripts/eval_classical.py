@@ -48,8 +48,10 @@ def main():
            "sat_frac": float(np.mean([r["sat_frac"] for r in rows])),
            "not_applicable": rows[0]["not_applicable"],
            "fail_layers": {fl: sum(r.get("fail_layer") == fl for r in rows) for fl in ("perception", "planning", "execution")},
+           "mono_cube_err_mm": float(np.nanmean([r.get("mono_cube_err_mm", np.nan) for r in rows])) if cfg.get("input") == "monolidar" else None,
+           "lidar_self_rms_mm": float(np.nanmean([r.get("lidar_self_rms_mm", np.nan) for r in rows])) if cfg.get("input") == "monolidar" else None,
            "sec_per_episode": (time.time() - t0) / n}
-    od = ROOT / "results/classical"
+    od = ROOT / os.environ.get("XBODY_RESULTS_DIR", "results/classical")   # hpc-mono-lidar: results/monolidar
     od.mkdir(parents=True, exist_ok=True)
     (od / f"{body}__{tag}.json").write_text(json.dumps(out, indent=2))
     print(json.dumps({k2: v for k2, v in out.items() if k2 != "stages"}))
